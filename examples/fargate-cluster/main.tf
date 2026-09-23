@@ -35,6 +35,44 @@ module "subnets" {
   ipv6_cidr_block     = module.vpc.ipv6_cidr_block
 }
 
+data "aws_network_acls" "private" {
+  filter {
+    name   = "association.subnet-id"
+    values = module.subnets.private_subnet_id
+  }
+}
+
+resource "aws_network_acl_rule" "private_egress_allow" {
+  network_acl_id = tolist(data.aws_network_acls.private.ids)[0]
+  rule_number    = 90
+  protocol       = "-1"
+  rule_action    = "allow"
+  egress         = true
+  cidr_block     = "0.0.0.0/0"
+}
+
+resource "aws_network_acl_rule" "private_ingress_ephemeral" {
+  network_acl_id = tolist(data.aws_network_acls.private.ids)[0]
+  rule_number    = 90
+  protocol       = "tcp"
+  rule_action    = "allow"
+  egress         = false
+  cidr_block     = "0.0.0.0/0"
+  from_port      = 1024
+  to_port        = 65535
+}
+
+resource "aws_network_acl_rule" "private_ingress_http_vpc" {
+  network_acl_id = tolist(data.aws_network_acls.private.ids)[0]
+  rule_number    = 91
+  protocol       = "tcp"
+  rule_action    = "allow"
+  egress         = false
+  cidr_block     = module.vpc.vpc_cidr_block
+  from_port      = 80
+  to_port        = 80
+}
+
 module "fargate_cluster" {
   source = "../../"
 
@@ -61,18 +99,3 @@ module "fargate_cluster" {
   lb_security_group   = ""
 }
 
-output "fargate_cluster_name" {
-  value = module.fargate_cluster.fargate_cluster_name
-}
-
-output "vpc_id" {
-  value = module.vpc.vpc_id
-}
-
-output "private_subnet_ids" {
-  value = module.subnets.private_subnet_id
-}
-
-output "public_subnet_ids" {
-  value = module.subnets.public_subnet_id
-}
