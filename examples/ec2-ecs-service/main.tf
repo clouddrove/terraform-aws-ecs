@@ -232,7 +232,6 @@ module "alb" {
   ]
 }
 
-## Separate target group for apache
 resource "aws_lb_target_group" "apache" {
   name        = "ecs-ec2-apache-tg"
   port        = 80
@@ -253,18 +252,27 @@ resource "aws_lb_target_group" "apache" {
   }
 }
 
-## Path-based listener rule — /apache* → apache target group
 resource "aws_lb_listener_rule" "apache" {
   listener_arn = module.alb.http_listener_arn
+  priority     = 10
 
   action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.apache.arn
+    type = "forward"
+    forward {
+      target_group {
+        arn    = module.alb.main_target_group_arn
+        weight = 1
+      }
+      target_group {
+        arn    = aws_lb_target_group.apache.arn
+        weight = 1
+      }
+    }
   }
 
   condition {
     path_pattern {
-      values = ["/apache*"]
+      values = ["/*"]
     }
   }
 }
@@ -384,5 +392,5 @@ module "ecs_apache" {
   secrets_manager_policy_enabled = true
   retention_in_days        = 30
 
-  depends_on = [module.secret_apache, module.iam_role_task_exec, aws_lb_target_group.apache]
+  depends_on = [module.secret_apache, module.iam_role_task_exec, aws_lb_listener_rule.apache]
 }

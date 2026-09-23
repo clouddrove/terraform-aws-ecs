@@ -126,6 +126,7 @@ module "service" {
   base                               = var.base
   subnets                            = var.subnet_ids
   assign_public_ip                   = var.assign_public_ip
+  security_groups                    = var.security_groups
   lb_subnet                          = var.lb_subnet
   vpc_id                             = var.vpc_id
   target_type                        = var.target_type
@@ -165,3 +166,5 @@ module "task-definition" {
   extra_tags               = var.extra_tags
   template_vars            = var.template_vars
 }
+
+
