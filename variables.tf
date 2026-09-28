@@ -443,12 +443,6 @@ variable "assign_public_ip" {
   description = "Assign a public IP address to the ENI (Fargate launch type only). Valid values are true or false. Default false."
 }
 
-variable "security_groups" {
-  type        = list(string)
-  default     = []
-  description = "Security group IDs to attach to the Fargate task's network interface."
-}
-
 variable "fargate_capacity_provider_simple" {
   type        = string
   default     = ""
@@ -600,18 +594,6 @@ variable "target_group_arn" {
   type        = string
   default     = ""
   description = "ARN of an existing target group. When set, no internal ALB is created inside the service module."
-}
-
-variable "http_listener_arn" {
-  type        = string
-  default     = ""
-  description = "ARN of an existing ALB HTTP listener. Required for aws_lb_listener_rule when create_alb is false."
-}
-
-variable "nginx_target_group_arn" {
-  type        = string
-  default     = ""
-  description = "ARN of the nginx target group for weighted listener rule."
 }
 
 variable "create_alb" {
