@@ -199,6 +199,12 @@ variable "assign_public_ip" {
   description = "Assign a public IP address to the ENI (Fargate launch type only). Valid values are true or false. Default false."
 }
 
+variable "security_groups" {
+  type        = list(string)
+  default     = []
+  description = "Security group IDs to attach to the Fargate task's network interface."
+}
+
 variable "platform_version" {
   type        = string
   default     = "LATEST"

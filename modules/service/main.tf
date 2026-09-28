@@ -182,6 +182,7 @@ resource "aws_ecs_service" "fargate" {
 
   network_configuration {
     subnets          = var.subnets
+    security_groups  = var.security_groups
     assign_public_ip = var.assign_public_ip
   }
   depends_on = [
