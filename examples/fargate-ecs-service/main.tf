@@ -27,6 +27,10 @@ locals {
   cluster_name       = data.terraform_remote_state.fargate_cluster.outputs.fargate_cluster_name
 }
 
+data "aws_vpc" "selected" {
+  id = local.vpc_id
+}
+
 ##---------------------------------------------------------------------------------------------------------------------------
 ## Secrets Manager — nginx
 ##---------------------------------------------------------------------------------------------------------------------------
@@ -142,11 +146,23 @@ module "sg_service" {
 
   new_sg_ingress_rules = [
     {
+      key                          = "http-internet"
+      ip_protocol                  = "tcp"
+      from_port                    = 80
+      to_port                      = 80
+      cidr_ipv4                    = "0.0.0.0/0"
+      cidr_ipv6                    = null
+      prefix_list_id               = null
+      referenced_security_group_id = null
+      description                  = "Allow HTTP from internet"
+      tags                         = {}
+    },
+    {
       key                          = "http"
       ip_protocol                  = "tcp"
       from_port                    = 80
       to_port                      = 80
-      cidr_ipv4                    = local.vpc_id
+      cidr_ipv4                    = data.aws_vpc.selected.cidr_block
       cidr_ipv6                    = null
       prefix_list_id               = null
       referenced_security_group_id = null
@@ -181,7 +197,7 @@ module "alb" {
   name                       = "ecs-fargate-alb"
   load_balancer_type         = "application"
   enable                     = true
-  internal                   = true
+  internal                   = false
   enable_deletion_protection = false
   https_enabled              = false
   http_enabled               = true
@@ -237,18 +253,28 @@ resource "aws_lb_target_group" "apache" {
   }
 }
 
-## Path-based listener rule — /apache* → apache target group
+## Weighted listener rule — 50% nginx, 50% apache on /
 resource "aws_lb_listener_rule" "apache" {
   listener_arn = module.alb.http_listener_arn
+  priority     = 10
 
   action {
-    type             = "forward"
-    target_group_arn = aws_lb_target_group.apache.arn
+    type = "forward"
+    forward {
+      target_group {
+        arn    = module.alb.main_target_group_arn
+        weight = 1
+      }
+      target_group {
+        arn    = aws_lb_target_group.apache.arn
+        weight = 1
+      }
+    }
   }
 
   condition {
     path_pattern {
-      values = ["/apache*"]
+      values = ["/*"]
     }
   }
 }
@@ -279,6 +305,7 @@ module "ecs_nginx" {
   fargate_service_enabled          = true
   desired_count                    = 1
   assign_public_ip                 = false
+  security_groups                  = [module.sg_service.security_group_id]
   propagate_tags                   = "TASK_DEFINITION"
   scheduling_strategy              = "REPLICA"
   container_name                   = "nginx"
@@ -342,6 +369,7 @@ module "ecs_apache" {
   fargate_service_enabled          = true
   desired_count                    = 1
   assign_public_ip                 = false
+  security_groups                  = [module.sg_service.security_group_id]
   propagate_tags                   = "TASK_DEFINITION"
   scheduling_strategy              = "REPLICA"
   container_name                   = "apache"
