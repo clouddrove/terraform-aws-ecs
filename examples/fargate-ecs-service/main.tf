@@ -198,6 +198,7 @@ module "alb" {
   load_balancer_type         = "application"
   enable                     = true
   internal                   = false
+  sg_ids                     = [module.sg_service.security_group_id]
   enable_deletion_protection = false
   https_enabled              = false
   http_enabled               = true
