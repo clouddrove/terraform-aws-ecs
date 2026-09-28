@@ -248,7 +248,6 @@ module "ecs_cluster" {
   autoscaling_policies_enabled = false
   ec2_service_enabled          = false
   ec2_td_enabled               = false
-  create_alb                   = false
   autoscaling_group_arn        = module.ec2_autoscaling.autoscaling_group_arn
   capacity_provider_enabled    = true
 }
