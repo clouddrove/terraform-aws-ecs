@@ -49,8 +49,3 @@ output "tags" {
   description = "The tags of the service"
   value       = module.labels.tags
 }
-
-output "http_listener_arn" {
-  description = "The ARN of the HTTP listener from the ALB"
-  value       = module.lb.http_listener_arn
-}
