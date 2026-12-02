@@ -12,8 +12,8 @@ variable "repository" {
   description = "Terraform current module repo"
 
   validation {
-    # regex(...) fails if it cannot find a match
-    condition     = can(regex("^https://", var.repository))
+    # Empty is allowed (the default); otherwise it must be an https URL.
+    condition     = var.repository == "" || can(regex("^https://", var.repository))
     error_message = "The module-repo value must be a valid Git repo link."
   }
 }
@@ -329,8 +329,8 @@ variable "volume_size" {
 
 variable "volume_type" {
   type        = string
-  default     = "gp2"
-  description = "The type of volume. Can be `standard`, `gp2`, or `io1`. (Default: `standard`)."
+  default     = "gp3"
+  description = "The EBS volume type for the root volume (`gp3`, `gp2`, `io1`, `io2`, `standard`)."
 }
 
 variable "ebs_encryption" {
@@ -481,4 +481,39 @@ variable "spot_schedule_enabled" {
   type        = bool
   default     = false
   description = "AutoScaling Schedule resource for spot"
+}
+
+variable "user_data" {
+  type        = string
+  default     = null
+  description = "Custom user data script (plain text, not base64). Overrides the bundled `user-data.tpl`, which targets the legacy Amazon Linux ECS AMI. Use this for Amazon Linux 2023 ECS-optimized AMIs."
+}
+
+variable "metadata_http_tokens" {
+  type        = string
+  default     = "optional"
+  description = "IMDS token requirement for instances. Set to `required` to enforce IMDSv2 (recommended)."
+
+  validation {
+    condition     = contains(["optional", "required"], var.metadata_http_tokens)
+    error_message = "metadata_http_tokens must be either \"optional\" or \"required\"."
+  }
+}
+
+variable "metadata_http_put_response_hop_limit" {
+  type        = number
+  default     = 2
+  description = "IMDS PUT response hop limit. Must be at least 2 for containers in bridge mode to reach IMDSv2."
+}
+
+variable "root_device_name" {
+  type        = string
+  default     = "/dev/xvda"
+  description = "Root device name of the AMI. `/dev/xvda` for the Amazon Linux ECS-optimized AMIs."
+}
+
+variable "ebs_kms_key_id" {
+  type        = string
+  default     = null
+  description = "KMS key ARN to encrypt the root EBS volume with when `ebs_encryption` is true. Defaults to the AWS-managed EBS key. The key policy must allow the Auto Scaling service-linked role."
 }

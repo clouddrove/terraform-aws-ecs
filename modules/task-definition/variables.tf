@@ -18,10 +18,16 @@ variable "label_order" {
   description = "Label order, e.g. `name`,`application`."
 }
 
+variable "repository" {
+  type        = string
+  default     = ""
+  description = "Terraform current module repo"
+}
+
 variable "managedby" {
   type        = string
-  default     = "anmol@clouddrove.com"
-  description = "ManagedBy, eg 'CloudDrove' or 'AnmolNagpal'."
+  default     = "hello@clouddrove.com"
+  description = "ManagedBy, eg 'CloudDrove'."
 }
 variable "extra_tags" {
   type        = map(string)
@@ -114,4 +120,35 @@ variable "kms_key_arn" {
   type        = string
   default     = ""
   description = "AWS Key Management Service (AWS KMS) customer master key (CMK) to use when creating the encrypted volume. encrypted must be set to true when this is set."
+}
+
+variable "container_definitions" {
+  type        = string
+  default     = null
+  description = "Inline JSON container definitions (e.g. `jsonencode([...])`). Takes precedence over `file_name`."
+}
+
+variable "runtime_platform" {
+  type = object({
+    cpu_architecture        = optional(string, "X86_64")
+    operating_system_family = optional(string, "LINUX")
+  })
+  default     = null
+  description = "Runtime platform for the Fargate task definition, e.g. `{ cpu_architecture = \"ARM64\" }` to run on Graviton."
+
+  validation {
+    condition     = var.runtime_platform == null || contains(["X86_64", "ARM64"], try(var.runtime_platform.cpu_architecture, ""))
+    error_message = "runtime_platform.cpu_architecture must be X86_64 or ARM64."
+  }
+}
+
+variable "ephemeral_storage_size_in_gib" {
+  type        = number
+  default     = null
+  description = "Amount of ephemeral storage (GiB, 21-200) for the Fargate task. Leave null for the 20 GiB default."
+
+  validation {
+    condition     = var.ephemeral_storage_size_in_gib == null || (try(var.ephemeral_storage_size_in_gib >= 21 && var.ephemeral_storage_size_in_gib <= 200, false))
+    error_message = "ephemeral_storage_size_in_gib must be between 21 and 200."
+  }
 }

@@ -33,3 +33,8 @@ output "tags" {
   description = "The tags of task definition"
   value       = module.labels.tags
 }
+
+output "execution_role_arn" {
+  description = "ARN of the IAM task execution role created by the module."
+  value       = module.iam-role-td.arn
+}

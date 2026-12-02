@@ -124,7 +124,7 @@ resource "aws_cloudwatch_metric_alarm" "memory_low" {
     ClusterName = var.cluster_name
   }
 
-  alarm_description = format("Scale down if memory reservation is above %s for %s seconds", var.memory_reservation_high_threshold_percent, var.memory_reservation_high_period_seconds)
+  alarm_description = format("Scale down if memory reservation is below %s for %s seconds", var.memory_reservation_low_threshold_percent, var.memory_reservation_low_period_seconds)
   alarm_actions     = [join("", aws_autoscaling_policy.scale_down[*].arn)]
 }
 
@@ -147,7 +147,7 @@ resource "aws_cloudwatch_metric_alarm" "memory_low_spot" {
     ClusterName = var.cluster_name
   }
 
-  alarm_description = format("Scale down if memory reservation is above %s for %s seconds", var.memory_reservation_high_threshold_percent, var.memory_reservation_high_period_seconds)
+  alarm_description = format("Scale down if memory reservation is below %s for %s seconds", var.memory_reservation_low_threshold_percent, var.memory_reservation_low_period_seconds)
   alarm_actions     = [join("", aws_autoscaling_policy.scale_down_spot[*].arn)]
 }
 

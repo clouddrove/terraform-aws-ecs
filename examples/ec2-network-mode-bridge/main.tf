@@ -329,6 +329,7 @@ module "ecs" {
   desired_count       = 6
   propagate_tags      = "TASK_DEFINITION"
   lb_subnet           = module.subnets.public_subnet_id
+  lb_name             = "ecs-bridge" # unique per deployment to avoid ALB name collisions
   scheduling_strategy = "REPLICA"
   container_name      = "nginx"
   container_port      = 80

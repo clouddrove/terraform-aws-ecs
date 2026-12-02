@@ -329,6 +329,7 @@ module "ecs" {
   desired_count       = 10
   propagate_tags      = "TASK_DEFINITION"
   lb_subnet           = module.subnets.private_subnet_id
+  lb_name             = "ecs-awsvpc" # unique per deployment to avoid ALB name collisions
   scheduling_strategy = "REPLICA"
   container_name      = "nginx"
   container_port      = 80

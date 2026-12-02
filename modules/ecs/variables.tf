@@ -12,8 +12,8 @@ variable "repository" {
   description = "Terraform current module repo"
 
   validation {
-    # regex(...) fails if it cannot find a match
-    condition     = can(regex("^https://", var.repository))
+    # Empty is allowed (the default); otherwise it must be an https URL.
+    condition     = var.repository == "" || can(regex("^https://", var.repository))
     error_message = "The module-repo value must be a valid Git repo link."
   }
 }
@@ -77,13 +77,16 @@ variable "fargate_cluster_enabled" {
 variable "fargate_cluster_cp" {
   type        = list(string)
   default     = []
-  sensitive   = true
-  description = "The name of the capacity provider."
+  description = "The names of the capacity providers to associate with the Fargate cluster (e.g. `FARGATE`, `FARGATE_SPOT`)."
 }
 
 variable "ecs_settings_enabled" {
   type        = string
   default     = ""
-  sensitive   = true
-  description = "Whether ecs setting is enabled or not."
+  description = "Value of the `containerInsights` cluster setting. One of `enabled`, `enhanced` or `disabled`. Leave empty to not manage the setting."
+
+  validation {
+    condition     = contains(["", "enabled", "enhanced", "disabled"], var.ecs_settings_enabled)
+    error_message = "ecs_settings_enabled must be one of \"\", \"enabled\", \"enhanced\" or \"disabled\"."
+  }
 }
