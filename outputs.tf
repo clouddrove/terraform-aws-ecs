@@ -1,11 +1,41 @@
 ## EC2
+output "launch_template_id" {
+  description = "The ID of the launch template used by the on-demand Auto Scaling group."
+  value       = module.auto-scaling.launch_template_id
+}
+
+output "launch_template_arn" {
+  description = "The ARN of the launch template used by the on-demand Auto Scaling group."
+  value       = module.auto-scaling.launch_template_arn
+}
+
+output "launch_template_latest_version" {
+  description = "The latest version of the launch template."
+  value       = module.auto-scaling.launch_template_latest_version
+}
+
+output "spot_launch_template_id" {
+  description = "The ID of the launch template used by the spot Auto Scaling group."
+  value       = module.auto-scaling.spot_launch_template_id
+}
+
+output "container_instance_security_group_id" {
+  description = "The ID of the security group attached to the ECS container instances."
+  value       = module.auto-scaling.security_group_id
+}
+
+output "container_instance_role_arn" {
+  description = "The ARN of the IAM role used by the ECS container instances."
+  value       = module.auto-scaling.instance_role_arn
+}
+
 output "launch_configuration_id" {
-  description = "The ID of the launch configuration"
+  description = "DEPRECATED: use `launch_template_id`. Returns the launch template ID."
   value       = module.auto-scaling.launch_configuration_id
 }
 
 output "launch_configuration_arn" {
-  description = "The ARN of the launch configuration"
+  description = "DEPRECATED: use `launch_template_arn`. Returns the launch template ARN."
   value       = module.auto-scaling.launch_configuration_arn
 }
 
@@ -198,4 +228,37 @@ output "fargate_td_revision" {
 output "td_tags" {
   description = "The tags of task definition"
   value       = module.task-definition.tags
+}
+
+##-----------------------------------------------------------------------------
+## Load balancer & task execution role.
+##-----------------------------------------------------------------------------
+output "lb_arn" {
+  description = "ARN of the Application Load Balancer."
+  value       = module.service.lb_arn
+}
+
+output "lb_dns_name" {
+  description = "DNS name of the Application Load Balancer."
+  value       = module.service.lb_dns_name
+}
+
+output "lb_zone_id" {
+  description = "Route 53 hosted zone ID of the Application Load Balancer."
+  value       = module.service.lb_zone_id
+}
+
+output "lb_security_group_id" {
+  description = "ID of the security group created for the Application Load Balancer."
+  value       = module.service.lb_security_group_id
+}
+
+output "target_group_arn" {
+  description = "ARN of the ALB target group the service is registered to."
+  value       = module.service.target_group_arn
+}
+
+output "task_execution_role_arn" {
+  description = "ARN of the IAM task execution role created by the module."
+  value       = module.task-definition.execution_role_arn
 }

@@ -1,12 +1,43 @@
 ## EC2
+output "launch_template_id" {
+  description = "The ID of the launch template"
+  value       = join("", aws_launch_template.default[*].id)
+}
+
+output "launch_template_arn" {
+  description = "The ARN of the launch template"
+  value       = join("", aws_launch_template.default[*].arn)
+}
+
+output "launch_template_latest_version" {
+  description = "The latest version of the launch template"
+  value       = join("", aws_launch_template.default[*].latest_version)
+}
+
+output "spot_launch_template_id" {
+  description = "The ID of the spot launch template"
+  value       = join("", aws_launch_template.spot[*].id)
+}
+
+output "security_group_id" {
+  description = "The ID of the security group attached to the ECS container instances"
+  value       = join("", aws_security_group.default[*].id)
+}
+
+output "instance_role_arn" {
+  description = "The ARN of the IAM role used by the ECS container instances"
+  value       = module.iam-role.arn
+}
+
+# Deprecated: kept for backwards compatibility, now point to the launch template.
 output "launch_configuration_id" {
-  description = "The ID of the launch configuration"
-  value       = join("", aws_launch_configuration.default[*].id)
+  description = "DEPRECATED: use `launch_template_id`. Returns the launch template ID."
+  value       = join("", aws_launch_template.default[*].id)
 }
 
 output "launch_configuration_arn" {
-  description = "The ARN of the launch configuration"
-  value       = join("", aws_launch_configuration.default[*].arn)
+  description = "DEPRECATED: use `launch_template_arn`. Returns the launch template ARN."
+  value       = join("", aws_launch_template.default[*].arn)
 }
 
 output "autoscaling_group_id" {

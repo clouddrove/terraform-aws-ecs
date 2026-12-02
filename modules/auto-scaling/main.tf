@@ -1,16 +1,25 @@
 locals {
-  userdata = var.enabled ? templatefile("${path.module}/user-data.tpl", {
+  ec2_enabled = var.enabled && var.fargate_cluster_enabled == false
+
+  # `user_data` lets callers supply their own script (e.g. for Amazon Linux 2023 ECS-optimized AMIs);
+  # otherwise the bundled template is rendered.
+  userdata = var.user_data != null ? var.user_data : (var.enabled ? templatefile("${path.module}/user-data.tpl", {
     cluster_name      = var.cluster_name
     cloudwatch_prefix = var.cloudwatch_prefix
-  }) : null
+  }) : null)
+
+  security_group_ids = compact(concat([join("", aws_security_group.default[*].id)], var.additional_security_group_ids))
+
+  # Labels tags are propagated to instances, except `Name`, which is set explicitly below.
+  asg_tags = { for k, v in coalesce(module.labels.tags, {}) : k => v if k != "Name" }
 }
 
 ##-----------------------------------------------------------------------------
-## Labels module callled that will be used for naming and tags.
+## Labels module called that will be used for naming and tags.
 ##-----------------------------------------------------------------------------
 module "labels" {
   source  = "clouddrove/labels/aws"
-  version = "1.3.0"
+  version = "1.3.1"
 
   name        = var.name
   repository  = var.repository
@@ -33,7 +42,7 @@ module "iam-role" {
   repository         = var.repository
   environment        = var.environment
   label_order        = var.label_order
-  enabled            = var.enabled && var.fargate_cluster_enabled == false ? true : false
+  enabled            = local.ec2_enabled
   assume_role_policy = data.aws_iam_policy_document.assume_role_ec2.json
 
   policy_enabled = true
@@ -83,7 +92,7 @@ data "aws_iam_policy_document" "iam_policy_ec2" {
 ## instance profile is a container for an IAM role that you can use to pass role information to an Amazon EC2 instance when the instance starts
 ##-----------------------------------------------------
 resource "aws_iam_instance_profile" "default" {
-  count = var.enabled && var.fargate_cluster_enabled == false ? 1 : 0
+  count = local.ec2_enabled ? 1 : 0
   name  = format("%s-instance-profile", module.labels.id)
   role  = module.iam-role.name
 }
@@ -92,7 +101,7 @@ resource "aws_iam_instance_profile" "default" {
 ## aws_security_group. Provides a security group resource.
 ##-----------------------------------------------------
 resource "aws_security_group" "default" {
-  count       = var.enabled ? 1 : 0
+  count       = local.ec2_enabled ? 1 : 0
   name        = module.labels.id
   description = "Security Group for ECS instances"
   vpc_id      = var.vpc_id
@@ -104,7 +113,7 @@ resource "aws_security_group" "default" {
 ## which can be added to external Security Groups.
 ##-----------------------------------------------------
 resource "aws_security_group_rule" "egress" {
-  count             = var.enabled ? 1 : 0
+  count             = local.ec2_enabled ? 1 : 0
   description       = "Allow all egress traffic"
   from_port         = 0
   to_port           = 0
@@ -119,7 +128,7 @@ resource "aws_security_group_rule" "egress" {
 ## which can be added to external Security Groups.
 ##-----------------------------------------------------
 resource "aws_security_group_rule" "ingress_alb" {
-  count                    = var.enabled ? 1 : 0
+  count                    = local.ec2_enabled && var.lb_security_group != "" ? 1 : 0
   description              = "Allow instances to receive traffic from ALB"
   from_port                = 0
   to_port                  = 65535
@@ -130,59 +139,129 @@ resource "aws_security_group_rule" "ingress_alb" {
 }
 
 ##-----------------------------------------------------
-##  Provides a resource to create a new launch configuration, used for autoscaling groups.
+## Launch templates replace the deprecated launch configurations. AWS no longer
+## allows new accounts to create launch configurations and new instance types are
+## not supported by them.
 ##-----------------------------------------------------
-resource "aws_launch_configuration" "default" {
+resource "aws_launch_template" "default" {
   count = local.autoscaling_enabled ? 1 : 0
 
-  name_prefix                 = format("%s%s", module.labels.id, var.delimiter)
-  image_id                    = var.image_id
-  instance_type               = var.instance_type
-  iam_instance_profile        = join("", aws_iam_instance_profile.default[*].name)
-  key_name                    = var.key_name
-  security_groups             = compact(concat([join("", aws_security_group.default[*].id)], var.additional_security_group_ids))
-  associate_public_ip_address = var.associate_public_ip_address
-  user_data_base64            = base64encode(local.userdata)
-  enable_monitoring           = var.enable_monitoring
-  ebs_optimized               = var.ebs_optimized
+  name_prefix   = format("%s%s", module.labels.id, var.delimiter)
+  image_id      = var.image_id
+  instance_type = var.instance_type
+  key_name      = var.key_name != "" ? var.key_name : null
+  user_data     = local.userdata != null ? base64encode(local.userdata) : null
+  ebs_optimized = tostring(var.ebs_optimized)
 
-  root_block_device {
-    volume_type           = var.volume_type
-    volume_size           = var.volume_size
-    encrypted             = var.ebs_encryption
-    delete_on_termination = true
+  iam_instance_profile {
+    name = join("", aws_iam_instance_profile.default[*].name)
+  }
+
+  network_interfaces {
+    associate_public_ip_address = var.associate_public_ip_address
+    security_groups             = local.security_group_ids
+    delete_on_termination       = true
+  }
+
+  monitoring {
+    enabled = var.enable_monitoring
+  }
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = var.metadata_http_tokens
+    http_put_response_hop_limit = var.metadata_http_put_response_hop_limit
+  }
+
+  block_device_mappings {
+    device_name = var.root_device_name
+    ebs {
+      volume_type           = var.volume_type
+      volume_size           = var.volume_size
+      encrypted             = var.ebs_encryption
+      kms_key_id            = var.ebs_encryption ? var.ebs_kms_key_id : null
+      delete_on_termination = true
+    }
+  }
+
+  tag_specifications {
+    resource_type = "volume"
+    tags          = module.labels.tags
+  }
+
+  tags = module.labels.tags
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 
 ##-----------------------------------------------------
-##  Provides a resource to create a new launch configuration, used for autoscaling groups.
+## Launch template for the Spot Auto Scaling group.
 ##-----------------------------------------------------
-resource "aws_launch_configuration" "spot" {
+resource "aws_launch_template" "spot" {
   count = local.spot_autoscaling_enabled ? 1 : 0
 
-  name_prefix                 = format("%sspot%s", module.labels.id, var.delimiter)
-  image_id                    = var.image_id
-  instance_type               = var.spot_instance_type
-  iam_instance_profile        = join("", aws_iam_instance_profile.default[*].name)
-  key_name                    = var.key_name
-  security_groups             = compact(concat([join("", aws_security_group.default[*].id)], var.additional_security_group_ids))
-  associate_public_ip_address = var.associate_public_ip_address
-  user_data_base64            = base64encode(local.userdata)
-  enable_monitoring           = var.enable_monitoring
-  ebs_optimized               = var.ebs_optimized
-  spot_price                  = var.spot_price
+  name_prefix   = format("%sspot%s", module.labels.id, var.delimiter)
+  image_id      = var.image_id
+  instance_type = var.spot_instance_type
+  key_name      = var.key_name != "" ? var.key_name : null
+  user_data     = local.userdata != null ? base64encode(local.userdata) : null
+  ebs_optimized = tostring(var.ebs_optimized)
 
-  root_block_device {
-    volume_type           = var.volume_type
-    volume_size           = var.volume_size
-    encrypted             = var.ebs_encryption
-    delete_on_termination = true
+  iam_instance_profile {
+    name = join("", aws_iam_instance_profile.default[*].name)
+  }
+
+  network_interfaces {
+    associate_public_ip_address = var.associate_public_ip_address
+    security_groups             = local.security_group_ids
+    delete_on_termination       = true
+  }
+
+  monitoring {
+    enabled = var.enable_monitoring
+  }
+
+  metadata_options {
+    http_endpoint               = "enabled"
+    http_tokens                 = var.metadata_http_tokens
+    http_put_response_hop_limit = var.metadata_http_put_response_hop_limit
+  }
+
+  instance_market_options {
+    market_type = "spot"
+    spot_options {
+      max_price = tostring(var.spot_price)
+    }
+  }
+
+  block_device_mappings {
+    device_name = var.root_device_name
+    ebs {
+      volume_type           = var.volume_type
+      volume_size           = var.volume_size
+      encrypted             = var.ebs_encryption
+      kms_key_id            = var.ebs_encryption ? var.ebs_kms_key_id : null
+      delete_on_termination = true
+    }
+  }
+
+  tag_specifications {
+    resource_type = "volume"
+    tags          = module.labels.tags
+  }
+
+  tags = module.labels.tags
+
+  lifecycle {
+    create_before_destroy = true
   }
 }
 
 ##-----------------------------------------------------
 ##  aws_autoscaling_group. Provides an Auto Scaling Group resource.
-## Note: You must specify either launch_configuration , launch_template , or mixed_instances_policy.
+## Note: Uses a launch template (launch configurations are deprecated by AWS).
 ##-----------------------------------------------------
 resource "aws_autoscaling_group" "default" {
   count = local.autoscaling_enabled ? 1 : 0
@@ -205,7 +284,11 @@ resource "aws_autoscaling_group" "default" {
   wait_for_capacity_timeout = var.wait_for_capacity_timeout
   protect_from_scale_in     = var.protect_from_scale_in
   service_linked_role_arn   = var.service_linked_role_arn
-  launch_configuration      = join("", aws_launch_configuration.default[*].name)
+
+  launch_template {
+    id      = aws_launch_template.default[0].id
+    version = aws_launch_template.default[0].latest_version
+  }
 
   tag {
     key                 = "name"
@@ -213,12 +296,27 @@ resource "aws_autoscaling_group" "default" {
     propagate_at_launch = true
   }
 
+  tag {
+    key                 = "Name"
+    value               = module.labels.id
+    propagate_at_launch = true
+  }
+
+  dynamic "tag" {
+    for_each = local.asg_tags
+    content {
+      key                 = tag.key
+      value               = tag.value
+      propagate_at_launch = true
+    }
+  }
+
   lifecycle {
     create_before_destroy = true
   }
 
   depends_on = [
-    aws_launch_configuration.default,
+    aws_launch_template.default,
     module.iam-role,
     aws_iam_instance_profile.default
   ]
@@ -226,7 +324,7 @@ resource "aws_autoscaling_group" "default" {
 
 ##-----------------------------------------------------
 ##  aws_autoscaling_group. Provides an Auto Scaling Group resource.
-## Note: You must specify either launch_configuration , launch_template , or mixed_instances_policy.
+## Note: Uses a launch template (launch configurations are deprecated by AWS).
 ##-----------------------------------------------------
 resource "aws_autoscaling_group" "spot" {
   count = local.spot_autoscaling_enabled ? 1 : 0
@@ -249,7 +347,11 @@ resource "aws_autoscaling_group" "spot" {
   wait_for_capacity_timeout = var.wait_for_capacity_timeout
   protect_from_scale_in     = var.protect_from_scale_in
   service_linked_role_arn   = var.service_linked_role_arn
-  launch_configuration      = join("", aws_launch_configuration.spot[*].name)
+
+  launch_template {
+    id      = aws_launch_template.spot[0].id
+    version = aws_launch_template.spot[0].latest_version
+  }
 
   tag {
     key                 = "name"
@@ -257,12 +359,27 @@ resource "aws_autoscaling_group" "spot" {
     propagate_at_launch = true
   }
 
+  tag {
+    key                 = "Name"
+    value               = module.labels.id
+    propagate_at_launch = true
+  }
+
+  dynamic "tag" {
+    for_each = local.asg_tags
+    content {
+      key                 = tag.key
+      value               = tag.value
+      propagate_at_launch = true
+    }
+  }
+
   lifecycle {
     create_before_destroy = true
   }
 
   depends_on = [
-    aws_launch_configuration.spot,
+    aws_launch_template.spot,
     module.iam-role,
     aws_iam_instance_profile.default
   ]

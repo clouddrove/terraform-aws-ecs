@@ -1,16 +1,25 @@
 locals {
   ec2_enabled     = var.enabled && var.ec2_service_enabled ? true : false
   fargate_enabled = var.enabled && var.fargate_service_enabled ? true : false
+
+  # The ALB is only needed when at least one service is created.
+  lb_enabled = var.lb_enabled && (local.ec2_enabled || local.fargate_enabled)
+
+  # The ECS service IAM role is only used for EC2 services in bridge mode.
+  ecs_lb_role_enabled = local.ec2_enabled && local.lb_enabled && var.network_mode == "bridge"
+
+  service_security_groups = length(var.service_security_group_ids) > 0 ? var.service_security_group_ids : null
 }
 
 ##-----------------------------------------------------------------------------
-## Labels module callled that will be used for naming and tags.
+## Labels module called that will be used for naming and tags.
 ##-----------------------------------------------------------------------------
 module "labels" {
   source  = "clouddrove/labels/aws"
-  version = "1.3.0"
+  version = "1.3.1"
 
   name        = var.name
+  repository  = var.repository
   environment = var.environment
   managedby   = var.managedby
   delimiter   = var.delimiter
@@ -29,7 +38,7 @@ module "iam-role-ecs" {
   name               = format("%s-lb", var.name)
   environment        = var.environment
   label_order        = var.label_order
-  enabled            = var.enabled && var.network_mode == "bridge" ? true : false
+  enabled            = local.ecs_lb_role_enabled
   assume_role_policy = data.aws_iam_policy_document.assume_role_ecs.json
 
   policy_enabled = true
@@ -50,24 +59,25 @@ data "aws_iam_policy_document" "assume_role_ecs" {
 
 
 ##-----------------------------------------------------
-## An AWS security group acts as a virtual firewall for incoming and outgoing traffic with http-https.
-##-----------------------------------------------------
-
-##-----------------------------------------------------
 ## Application Load Balancer (ALB) is a fully managed layer 7 load balancing service that load balances incoming traffic across multiple targets, such as Amazon EC2 instances.
 ##-----------------------------------------------------
 module "lb" {
   source  = "clouddrove/alb/aws"
-  version = "2.0.0"
+  version = "2.0.1"
 
-  name                       = "alb"
+  name                       = var.lb_name
   load_balancer_type         = "application"
-  enable                     = true
-  internal                   = true
-  enable_deletion_protection = false
+  enable                     = local.lb_enabled
+  enable_security_group      = local.lb_enabled
+  sg_ids                     = var.lb_security_group_ids
+  allowed_ip                 = var.lb_allowed_cidrs
+  allowed_ports              = var.lb_allowed_ports
+  internal                   = var.lb_internal
+  enable_deletion_protection = var.lb_enable_deletion_protection
   with_target_group          = true
-  https_enabled              = true
-  http_enabled               = true
+  https_enabled              = var.lb_https_enabled
+  http_enabled               = var.lb_http_enabled
+  ssl_policy                 = var.lb_ssl_policy
   subnets                    = var.lb_subnet
   target_id                  = []
   vpc_id                     = var.vpc_id
@@ -85,13 +95,13 @@ module "lb" {
       health_check = {
         enabled             = true
         interval            = 30
-        path                = "/"
+        path                = var.health_check_path
         port                = "traffic-port"
         healthy_threshold   = 3
         unhealthy_threshold = 3
         timeout             = 10
         protocol            = "HTTP"
-        matcher             = "200-399"
+        matcher             = var.health_check_matcher
       }
     }
   ]
@@ -108,9 +118,12 @@ resource "aws_ecs_service" "ec2" {
   deployment_minimum_healthy_percent = var.deployment_minimum_healthy_percent
   desired_count                      = var.desired_count
   enable_ecs_managed_tags            = var.enable_ecs_managed_tags
-  health_check_grace_period_seconds  = var.health_check_grace_period_seconds
+  health_check_grace_period_seconds  = local.lb_enabled ? var.health_check_grace_period_seconds : null
+  enable_execute_command             = var.enable_execute_command
+  force_new_deployment               = var.force_new_deployment
+  wait_for_steady_state              = var.wait_for_steady_state
   launch_type                        = "EC2"
-  iam_role                           = var.network_mode == "bridge" ? module.iam-role-ecs.arn : ""
+  iam_role                           = local.ecs_lb_role_enabled ? module.iam-role-ecs.arn : null
   propagate_tags                     = var.propagate_tags
   scheduling_strategy                = var.scheduling_strategy
   task_definition                    = var.ec2_task_definition
@@ -119,15 +132,27 @@ resource "aws_ecs_service" "ec2" {
     type = var.type
   }
 
-  load_balancer {
-    target_group_arn = module.lb.main_target_group_arn
-    container_name   = var.container_name
-    container_port   = var.container_port
+  dynamic "load_balancer" {
+    for_each = local.lb_enabled ? [1] : []
+    content {
+      target_group_arn = module.lb.main_target_group_arn
+      container_name   = var.container_name
+      container_port   = var.container_port
+    }
+  }
+
+  dynamic "deployment_circuit_breaker" {
+    for_each = var.deployment_circuit_breaker_enabled ? [1] : []
+    content {
+      enable   = true
+      rollback = var.deployment_circuit_breaker_rollback
+    }
   }
   dynamic "network_configuration" {
     for_each = var.ec2_awsvpc_enabled ? [1] : []
     content {
       subnets          = var.subnets
+      security_groups  = local.service_security_groups
       assign_public_ip = var.assign_public_ip
     }
   }
@@ -148,7 +173,10 @@ resource "aws_ecs_service" "fargate" {
   deployment_minimum_healthy_percent = var.deployment_minimum_healthy_percent
   desired_count                      = var.desired_count
   enable_ecs_managed_tags            = var.enable_ecs_managed_tags
-  health_check_grace_period_seconds  = var.health_check_grace_period_seconds
+  health_check_grace_period_seconds  = local.lb_enabled ? var.health_check_grace_period_seconds : null
+  enable_execute_command             = var.enable_execute_command
+  force_new_deployment               = var.force_new_deployment
+  wait_for_steady_state              = var.wait_for_steady_state
   platform_version                   = var.platform_version
   propagate_tags                     = var.propagate_tags
   scheduling_strategy                = var.scheduling_strategy
@@ -169,14 +197,26 @@ resource "aws_ecs_service" "fargate" {
     base              = var.base
   }
 
-  load_balancer {
-    target_group_arn = module.lb.main_target_group_arn
-    container_name   = var.container_name
-    container_port   = var.container_port
+  dynamic "load_balancer" {
+    for_each = local.lb_enabled ? [1] : []
+    content {
+      target_group_arn = module.lb.main_target_group_arn
+      container_name   = var.container_name
+      container_port   = var.container_port
+    }
+  }
+
+  dynamic "deployment_circuit_breaker" {
+    for_each = var.deployment_circuit_breaker_enabled ? [1] : []
+    content {
+      enable   = true
+      rollback = var.deployment_circuit_breaker_rollback
+    }
   }
 
   network_configuration {
     subnets          = var.subnets
+    security_groups  = local.service_security_groups
     assign_public_ip = var.assign_public_ip
   }
   depends_on = [

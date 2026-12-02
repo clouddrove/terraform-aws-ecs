@@ -151,6 +151,7 @@ module "ecs" {
   ## EC2
   lb_security_group        = module.sg_lb.security_group_id
   lb_subnet                = module.subnets.public_subnet_id
+  lb_name                  = "ecs-fargate" # unique per deployment to avoid ALB name collisions
   listener_certificate_arn = module.acm.arn
 
   ## Fargate Cluster
@@ -173,10 +174,14 @@ module "ecs" {
   fargate_capacity_provider_simple = "FARGATE"
   fargate_capacity_provider_spot   = "FARGATE_SPOT"
 
+  # Safer deployments & debugging
+  deployment_circuit_breaker_enabled = true
+  enable_execute_command             = false
+
   ## Task Definition
   fargate_td_enabled       = true
   cpu                      = 512
-  network_mode             = "bridge"
+  network_mode             = "awsvpc" # Fargate always uses awsvpc
   memory                   = 1024
   file_name                = "./td-fargate.json"
   container_log_group_name = "fargate-container-logs"

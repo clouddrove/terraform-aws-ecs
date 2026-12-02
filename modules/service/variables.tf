@@ -24,10 +24,16 @@ variable "attributes" {
   description = "Additional attributes (e.g. `1`)."
 }
 
+variable "repository" {
+  type        = string
+  default     = ""
+  description = "Terraform current module repo"
+}
+
 variable "managedby" {
   type        = string
-  default     = "anmol@clouddrove.com"
-  description = "ManagedBy, eg 'CloudDrove' or 'AnmolNagpal'."
+  default     = "hello@clouddrove.com"
+  description = "ManagedBy, eg 'CloudDrove'."
 }
 variable "extra_tags" {
   type        = map(string)
@@ -228,4 +234,118 @@ variable "listener_certificate_arn" {
   sensitive   = true
   default     = ""
   description = "The ARN of the SSL server certificate. Exactly one certificate is required if the protocol is HTTPS."
+}
+
+##-----------------------------------------------------
+## Load balancer
+##-----------------------------------------------------
+variable "lb_enabled" {
+  type        = bool
+  default     = true
+  description = "Whether to create the Application Load Balancer and attach it to the service."
+}
+
+variable "lb_name" {
+  type        = string
+  default     = "alb"
+  description = "Name of the ALB (the `test` environment suffix is added by the ALB module). Change this when running more than one deployment in the same account/region, otherwise the ALB names collide. Changing it replaces the ALB."
+}
+
+variable "lb_internal" {
+  type        = bool
+  default     = true
+  description = "Whether the ALB is internal (true) or internet-facing (false)."
+}
+
+variable "lb_enable_deletion_protection" {
+  type        = bool
+  default     = false
+  description = "Enable deletion protection on the ALB. Recommended for production."
+}
+
+variable "lb_https_enabled" {
+  type        = bool
+  default     = true
+  description = "Whether to create the HTTPS listener. Requires `listener_certificate_arn`."
+}
+
+variable "lb_http_enabled" {
+  type        = bool
+  default     = true
+  description = "Whether to create the HTTP listener."
+}
+
+variable "lb_security_group_ids" {
+  type        = list(string)
+  default     = []
+  description = "Existing security groups to attach to the ALB. When empty, the ALB module creates its own security group."
+}
+
+variable "lb_allowed_cidrs" {
+  type        = list(string)
+  default     = []
+  description = "CIDR blocks allowed to reach the ALB on `lb_allowed_ports` (only used with the ALB-managed security group). Without this the ALB security group has no ingress rules."
+}
+
+variable "lb_allowed_ports" {
+  type        = list(number)
+  default     = [80, 443]
+  description = "Ports opened on the ALB-managed security group for `lb_allowed_cidrs`."
+}
+
+variable "lb_ssl_policy" {
+  type        = string
+  default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  description = "SSL policy for the HTTPS listener."
+}
+
+variable "health_check_path" {
+  type        = string
+  default     = "/"
+  description = "Target group health check path."
+}
+
+variable "health_check_matcher" {
+  type        = string
+  default     = "200-399"
+  description = "HTTP codes to treat as a healthy target."
+}
+
+##-----------------------------------------------------
+## Service features
+##-----------------------------------------------------
+variable "service_security_group_ids" {
+  type        = list(string)
+  default     = []
+  description = "Security groups for the service ENIs (awsvpc / Fargate only). When empty, AWS attaches the VPC default security group."
+}
+
+variable "enable_execute_command" {
+  type        = bool
+  default     = false
+  description = "Enable ECS Exec (`aws ecs execute-command`) for the service tasks. The task role needs the SSM messages permissions."
+}
+
+variable "deployment_circuit_breaker_enabled" {
+  type        = bool
+  default     = false
+  description = "Enable the ECS deployment circuit breaker (only for the `ECS` deployment controller)."
+}
+
+variable "deployment_circuit_breaker_rollback" {
+  type        = bool
+  default     = true
+  description = "Roll back to the last successful deployment when the circuit breaker trips."
+}
+
+variable "force_new_deployment" {
+  type        = bool
+  default     = false
+  description = "Force a new deployment of the service on every apply (e.g. to pick up a new image with the same tag)."
+}
+
+variable "wait_for_steady_state" {
+  type        = bool
+  default     = false
+  description = "Make Terraform wait until the service reaches a steady state before continuing."
 }

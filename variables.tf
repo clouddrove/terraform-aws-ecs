@@ -13,8 +13,8 @@ variable "repository" {
   description = "Terraform current module repo"
 
   validation {
-    # regex(...) fails if it cannot find a match
-    condition     = can(regex("^https://", var.repository))
+    # Empty is allowed (the default); otherwise it must be an https URL.
+    condition     = var.repository == "" || can(regex("^https://", var.repository))
     error_message = "The module-repo value must be a valid Git repo link."
   }
 }
@@ -61,7 +61,6 @@ variable "enabled" {
 variable "image_id" {
   type        = string
   default     = ""
-  sensitive   = true
   description = "The EC2 image ID to launch."
 }
 
@@ -74,7 +73,6 @@ variable "instance_type" {
 variable "key_name" {
   type        = string
   default     = ""
-  sensitive   = true
   description = "The SSH key name that should be used for the instance."
 }
 
@@ -99,28 +97,29 @@ variable "min_size" {
 variable "subnet_ids" {
   type        = list(string)
   default     = []
-  sensitive   = true
   description = "A list of subnet IDs to launch resources in."
 }
 
 variable "health_check_type" {
   type        = string
   default     = "EC2"
-  sensitive   = true
   description = "Controls how health checking is done. Valid values are `EC2` or `ELB`."
+
+  validation {
+    condition     = contains(["EC2", "ELB"], var.health_check_type)
+    error_message = "health_check_type must be EC2 or ELB."
+  }
 }
 
 variable "load_balancers" {
   type        = list(string)
   default     = []
-  sensitive   = true
   description = "A list of elastic load balancer names to add to the autoscaling group names. Only valid for classic load balancers. For ALBs, use `target_group_arns` instead."
 }
 
 variable "target_group_arns" {
   type        = list(string)
   default     = []
-  sensitive   = true
   description = "A list of aws_alb_target_group ARNs, for use with Application Load Balancing."
 }
 
@@ -162,8 +161,13 @@ variable "volume_size" {
 
 variable "volume_type" {
   type        = string
-  default     = "gp2"
-  description = "The type of volume. Can be `standard`, `gp2`, or `io1`. (Default: `standard`)."
+  default     = "gp3"
+  description = "The EBS volume type for the root volume of the container instances."
+
+  validation {
+    condition     = contains(["standard", "gp2", "gp3", "io1", "io2", "st1", "sc1"], var.volume_type)
+    error_message = "volume_type must be one of standard, gp2, gp3, io1, io2, st1, sc1."
+  }
 }
 
 variable "ebs_encryption" {
@@ -175,13 +179,11 @@ variable "ebs_encryption" {
 variable "vpc_id" {
   type        = string
   default     = ""
-  description = "VPC ID for the EKS cluster."
-  sensitive   = true
+  description = "VPC ID where the ECS resources are created."
 }
 
 variable "additional_security_group_ids" {
   type        = list(string)
-  sensitive   = true
   default     = []
   description = "Additional list of security groups that will be attached to the autoscaling group."
 }
@@ -201,14 +203,12 @@ variable "cloudwatch_prefix" {
 variable "lb_security_group" {
   type        = string
   default     = ""
-  sensitive   = true
   description = "The LB security groups."
 }
 
 variable "kms_key_arn" {
   type        = string
   default     = ""
-  sensitive   = true
   description = "AWS Key Management Service (AWS KMS) customer master key (CMK) to use when creating the encrypted volume. encrypted must be set to true when this is set."
 }
 
@@ -230,7 +230,7 @@ variable "spot_price" {
 variable "spot_instance_type" {
   type        = string
   default     = "t2.medium"
-  description = "Sport instance type to launch."
+  description = "Spot instance type to launch."
 }
 
 variable "spot_max_size" {
@@ -248,13 +248,13 @@ variable "spot_min_size" {
 variable "scheduler_down" {
   type        = string
   default     = "0 19 * * MON-FRI"
-  description = "What is the recurrency for scaling up operations ?"
+  description = "Cron expression (UTC) for the scheduled scale-down action."
 }
 
 variable "scheduler_up" {
   type        = string
   default     = "0 6 * * MON-FRI"
-  description = "What is the recurrency for scaling down operations ?"
+  description = "Cron expression (UTC) for the scheduled scale-up action."
 }
 
 variable "min_size_scaledown" {
@@ -335,7 +335,12 @@ variable "fargate_cluster_enabled" {
 variable "ecs_settings_enabled" {
   type        = string
   default     = ""
-  description = "Whether ecs setting is enabled or not."
+  description = "Value of the `containerInsights` cluster setting: `enabled`, `enhanced` or `disabled`. Applies to both EC2 and Fargate clusters. Leave empty to not manage it."
+
+  validation {
+    condition     = contains(["", "enabled", "enhanced", "disabled"], var.ecs_settings_enabled)
+    error_message = "ecs_settings_enabled must be one of \"\", \"enabled\", \"enhanced\" or \"disabled\"."
+  }
 }
 
 variable "fargate_cluster_cp" {
@@ -392,19 +397,34 @@ variable "health_check_grace_period_seconds" {
 variable "propagate_tags" {
   type        = string
   default     = "SERVICE"
-  description = " Specifies whether to propagate the tags from the task definition or the service to the tasks. The valid values are SERVICE and TASK_DEFINITION."
+  description = "Specifies whether to propagate the tags from the task definition or the service to the tasks. The valid values are SERVICE, TASK_DEFINITION and NONE."
+
+  validation {
+    condition     = contains(["SERVICE", "TASK_DEFINITION", "NONE"], var.propagate_tags)
+    error_message = "propagate_tags must be SERVICE, TASK_DEFINITION or NONE."
+  }
 }
 
 variable "scheduling_strategy" {
   type        = string
   default     = "REPLICA"
   description = "The scheduling strategy to use for the service. The valid values are REPLICA and DAEMON."
+
+  validation {
+    condition     = contains(["REPLICA", "DAEMON"], var.scheduling_strategy)
+    error_message = "scheduling_strategy must be REPLICA or DAEMON."
+  }
 }
 
 variable "type" {
   type        = string
   default     = "ECS"
-  description = "Type of deployment controller. Valid values: CODE_DEPLOY, ECS. Default: ECS."
+  description = "Type of deployment controller. Valid values: CODE_DEPLOY, ECS, EXTERNAL. Default: ECS."
+
+  validation {
+    condition     = contains(["ECS", "CODE_DEPLOY", "EXTERNAL"], var.type)
+    error_message = "type must be ECS, CODE_DEPLOY or EXTERNAL."
+  }
 }
 
 variable "container_name" {
@@ -485,7 +505,6 @@ variable "ec2_awsvpc_enabled" {
 variable "task_role_arn" {
   type        = string
   default     = ""
-  sensitive   = true
   description = "The ARN of IAM role that allows your Amazon ECS container task to make calls to other AWS services."
 }
 
@@ -493,6 +512,11 @@ variable "network_mode" {
   type        = string
   default     = "bridge"
   description = "The Docker networking mode to use for the containers in the task. The valid values are none, bridge, awsvpc, and host."
+
+  validation {
+    condition     = contains(["none", "bridge", "awsvpc", "host"], var.network_mode)
+    error_message = "network_mode must be none, bridge, awsvpc or host."
+  }
 }
 
 variable "ipc_mode" {
@@ -534,7 +558,28 @@ variable "fargate_td_enabled" {
 variable "file_name" {
   type        = string
   default     = ""
-  description = "File name for container definitions."
+  description = "Path to a JSON file with the container definitions. Ignored when `container_definitions` is set."
+}
+
+variable "container_definitions" {
+  type        = string
+  default     = null
+  description = "Inline JSON container definitions (e.g. `jsonencode([...])`). Takes precedence over `file_name`."
+}
+
+variable "runtime_platform" {
+  type = object({
+    cpu_architecture        = optional(string, "X86_64")
+    operating_system_family = optional(string, "LINUX")
+  })
+  default     = null
+  description = "Runtime platform for the Fargate task definition, e.g. `{ cpu_architecture = \"ARM64\" }` to run on Graviton (cheaper)."
+}
+
+variable "ephemeral_storage_size_in_gib" {
+  type        = number
+  default     = null
+  description = "Ephemeral storage (GiB, 21-200) for Fargate tasks. Leave null for the 20 GiB default."
 }
 
 variable "container_log_group_name" {
@@ -549,7 +594,153 @@ variable "container_log_group_name" {
 ##----------------------------------------------------------------------------------
 variable "listener_certificate_arn" {
   type        = string
-  sensitive   = true
   default     = ""
   description = "The ARN of the SSL server certificate. Exactly one certificate is required if the protocol is HTTPS."
+}
+
+##----------------------------------------------------------------------------------
+## Launch template / container instances.
+##----------------------------------------------------------------------------------
+variable "user_data" {
+  type        = string
+  default     = null
+  description = "Custom user data script (plain text) for the container instances. Overrides the bundled template, which targets the legacy Amazon Linux ECS AMI. Recommended when using Amazon Linux 2023 ECS-optimized AMIs."
+}
+
+variable "metadata_http_tokens" {
+  type        = string
+  default     = "optional"
+  description = "IMDS token requirement for container instances. Set to `required` to enforce IMDSv2 (recommended; make sure your AMI/user data supports it)."
+}
+
+variable "metadata_http_put_response_hop_limit" {
+  type        = number
+  default     = 2
+  description = "IMDS PUT response hop limit for container instances."
+}
+
+variable "root_device_name" {
+  type        = string
+  default     = "/dev/xvda"
+  description = "Root device name of the AMI."
+}
+
+variable "ebs_kms_key_id" {
+  type        = string
+  default     = null
+  description = "KMS key ARN for root volume encryption when `ebs_encryption` is true. Defaults to the AWS-managed EBS key."
+}
+
+##----------------------------------------------------------------------------------
+## Load balancer.
+##----------------------------------------------------------------------------------
+variable "lb_enabled" {
+  type        = bool
+  default     = true
+  description = "Whether to create the Application Load Balancer and attach it to the service."
+}
+
+variable "lb_name" {
+  type        = string
+  default     = "alb"
+  description = "Name of the ALB. Set a unique value when running more than one deployment in the same account/region; changing it replaces the ALB."
+}
+
+variable "lb_internal" {
+  type        = bool
+  default     = true
+  description = "Whether the ALB is internal (true) or internet-facing (false)."
+}
+
+variable "lb_enable_deletion_protection" {
+  type        = bool
+  default     = false
+  description = "Enable deletion protection on the ALB. Recommended for production."
+}
+
+variable "lb_https_enabled" {
+  type        = bool
+  default     = true
+  description = "Whether to create the HTTPS listener. Requires `listener_certificate_arn`."
+}
+
+variable "lb_http_enabled" {
+  type        = bool
+  default     = true
+  description = "Whether to create the HTTP listener."
+}
+
+variable "lb_ssl_policy" {
+  type        = string
+  default     = "ELBSecurityPolicy-TLS13-1-2-2021-06"
+  description = "SSL policy for the HTTPS listener."
+}
+
+variable "lb_security_group_ids" {
+  type        = list(string)
+  default     = []
+  description = "Existing security groups to attach to the ALB. When empty, the ALB module creates its own security group."
+}
+
+variable "lb_allowed_cidrs" {
+  type        = list(string)
+  default     = []
+  description = "CIDR blocks allowed to reach the ALB on `lb_allowed_ports` (only for the ALB-managed security group)."
+}
+
+variable "lb_allowed_ports" {
+  type        = list(number)
+  default     = [80, 443]
+  description = "Ports opened on the ALB-managed security group for `lb_allowed_cidrs`."
+}
+
+variable "health_check_path" {
+  type        = string
+  default     = "/"
+  description = "Target group health check path."
+}
+
+variable "health_check_matcher" {
+  type        = string
+  default     = "200-399"
+  description = "HTTP codes to treat as a healthy target."
+}
+
+##----------------------------------------------------------------------------------
+## Service features.
+##----------------------------------------------------------------------------------
+variable "service_security_group_ids" {
+  type        = list(string)
+  default     = []
+  description = "Security groups for the service ENIs (awsvpc / Fargate). When empty, AWS attaches the VPC default security group."
+}
+
+variable "enable_execute_command" {
+  type        = bool
+  default     = false
+  description = "Enable ECS Exec for the service tasks. The task role needs the `ssmmessages:*Channel` permissions."
+}
+
+variable "deployment_circuit_breaker_enabled" {
+  type        = bool
+  default     = false
+  description = "Enable the ECS deployment circuit breaker (ECS deployment controller only)."
+}
+
+variable "deployment_circuit_breaker_rollback" {
+  type        = bool
+  default     = true
+  description = "Roll back automatically when the deployment circuit breaker trips."
+}
+
+variable "force_new_deployment" {
+  type        = bool
+  default     = false
+  description = "Force a new deployment of the service on every apply."
+}
+
+variable "wait_for_steady_state" {
+  type        = bool
+  default     = false
+  description = "Wait for the service to reach a steady state before Terraform continues."
 }

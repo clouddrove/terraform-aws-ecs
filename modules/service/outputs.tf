@@ -49,3 +49,28 @@ output "tags" {
   description = "The tags of the service"
   value       = module.labels.tags
 }
+
+output "lb_arn" {
+  description = "ARN of the Application Load Balancer."
+  value       = module.lb.arn
+}
+
+output "lb_dns_name" {
+  description = "DNS name of the Application Load Balancer."
+  value       = module.lb.dns_name
+}
+
+output "lb_zone_id" {
+  description = "Route 53 hosted zone ID of the Application Load Balancer (for alias records)."
+  value       = module.lb.zone_id
+}
+
+output "lb_security_group_id" {
+  description = "ID of the security group created for the Application Load Balancer."
+  value       = module.lb.security_group_id
+}
+
+output "target_group_arn" {
+  description = "ARN of the ALB target group the service is registered to."
+  value       = module.lb.main_target_group_arn
+}

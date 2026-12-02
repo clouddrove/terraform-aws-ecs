@@ -4,11 +4,11 @@ locals {
 }
 
 ##-----------------------------------------------------------------------------
-## Labels module callled that will be used for naming and tags.
+## Labels module called that will be used for naming and tags.
 ##-----------------------------------------------------------------------------
 module "labels" {
   source      = "clouddrove/labels/aws"
-  version     = "1.3.0"
+  version     = "1.3.1"
   name        = var.name
   repository  = var.repository
   environment = var.environment
@@ -26,9 +26,13 @@ resource "aws_ecs_cluster" "ec2" {
   count = local.ec2_enabled ? 1 : 0
   name  = module.labels.id
   tags  = module.labels.tags
-  setting {
-    name  = "containerInsights"
-    value = var.ecs_settings_enabled
+
+  dynamic "setting" {
+    for_each = var.ecs_settings_enabled != "" ? [var.ecs_settings_enabled] : []
+    content {
+      name  = "containerInsights"
+      value = setting.value
+    }
   }
 }
 
@@ -39,13 +43,27 @@ resource "aws_ecs_cluster" "fargate" {
   count = local.fargate_enabled ? 1 : 0
   name  = module.labels.id
   tags  = module.labels.tags
+
+  # Previously `ecs_settings_enabled` was silently ignored for Fargate clusters.
+  dynamic "setting" {
+    for_each = var.ecs_settings_enabled != "" ? [var.ecs_settings_enabled] : []
+    content {
+      name  = "containerInsights"
+      value = setting.value
+    }
+  }
 }
 
 ##-----------------------------------------------------------------------------
 ## Manages the capacity providers of an ECS Cluster.
 ##-----------------------------------------------------------------------------
-resource "aws_ecs_cluster_capacity_providers" "example" {
+resource "aws_ecs_cluster_capacity_providers" "fargate" {
   count              = local.fargate_enabled ? 1 : 0
   cluster_name       = join("", aws_ecs_cluster.fargate[*].name)
   capacity_providers = var.fargate_cluster_cp
+}
+
+moved {
+  from = aws_ecs_cluster_capacity_providers.example
+  to   = aws_ecs_cluster_capacity_providers.fargate
 }
